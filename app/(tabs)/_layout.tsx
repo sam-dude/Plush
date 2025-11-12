@@ -1,35 +1,71 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import React from 'react';
-
-import { HapticTab } from '@/components/haptic-tab';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { View } from 'react-native';
 
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
-
-  return (
-    <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
-        headerShown: false,
-        tabBarButton: HapticTab,
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="explore"
-        options={{
-          title: 'Explore',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="paperplane.fill" color={color} />,
-        }}
-      />
-    </Tabs>
-  );
+    return (
+        <Tabs
+            screenOptions={{
+                headerShown: false,
+                tabBarActiveTintColor: '#C8A2C8',
+                tabBarInactiveTintColor: '#888888',
+                tabBarStyle: {
+                    position: 'absolute',
+                    backgroundColor: 'rgba(255, 255, 255, 1)',
+                    borderTopWidth: 0,
+                    height: 80,
+                    paddingBottom: 15,
+                    paddingTop: 10,
+                    marginHorizontal: 16,
+                    marginBottom: 10,
+                    borderRadius: 20,
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.1,
+                    shadowRadius: 8,
+                    elevation: 5,
+                },
+                tabBarLabelStyle: {
+                    fontSize: 12,
+                    fontWeight: '600',
+                },
+                tabBarIconStyle: {
+                    marginBottom: -4,
+                },
+            }}
+        >
+            <Tabs.Screen
+                name="recordings"
+                options={{
+                    title: 'Sessions',
+                    tabBarIcon: ({ color }) => (
+                        <MaterialCommunityIcons name="microphone" size={28} color={color} />
+                    ),
+                }}
+            />
+            <Tabs.Screen
+                name="folders"
+                options={{
+                    title: 'Folders',
+                    tabBarIcon: ({ color, focused }) => (
+                        <View>
+                            <MaterialCommunityIcons name="folder" size={28} color={color} />
+                            {focused && (
+                                <View className="absolute -bottom-1 left-1/2 -translate-x-1/2 h-1.5 w-1.5 rounded-full bg-accent" />
+                            )}
+                        </View>
+                    ),
+                }}
+            />
+            <Tabs.Screen
+                name="settings"
+                options={{
+                    title: 'Settings',
+                    tabBarIcon: ({ color }) => (
+                        <MaterialCommunityIcons name="cog" size={28} color={color} />
+                    ),
+                }}
+            />
+        </Tabs>
+    );
 }
