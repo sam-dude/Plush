@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, BackHandler, Dimensions, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Animated, {
     Easing,
     useAnimatedStyle,
@@ -240,22 +240,36 @@ export default function ActiveRecordingScreen() {
     const [isPlaying, setIsPlaying] = useState(false);
     const [playbackPosition, setPlaybackPosition] = useState(0);
 
-    // Audio visualization - optimized buffer
+    // Audio visualization
     const [waveformData, setWaveformData] = useState<number[]>(Array(60).fill(0.5));
     const waveformIntervalRef = useRef<NodeJS.Timeout | null>(null);
     const dotOpacity = useSharedValue(1);
 
-    // Whisper transcription
+    // Whisper transcription - REAL-TIME
     const {
         transcript,
         isTranscribing,
         error: transcriptionError,
-        startTranscription,
-        stopTranscription,
-    } = useWhisperTranscription(audioUri, {
+        startRealtimeTranscription,
+        stopRealtimeTranscription,
+        hasModel,
+    } = useWhisperTranscription({
         language: 'en',
         enableTimestamps: true,
     });
+
+    // Handle back button press
+    useEffect(() => {
+        const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (!showSaveSection) {
+                handleBackPress();
+                return true; // Prevent default behavior
+            }
+            return false; // Allow default behavior for save section
+        });
+
+        return () => backHandler.remove();
+    }, [showSaveSection, recording]);
 
     useEffect(() => {
         startRecording();
@@ -291,14 +305,21 @@ export default function ActiveRecordingScreen() {
         return () => clearInterval(interval);
     }, [isPaused, recording, showSaveSection]);
 
-    // Start transcription when recording starts
+    // Start real-time transcription when recording starts
     useEffect(() => {
-        if (audioUri && !showSaveSection) {
-            startTranscription();
-        } else {
-            stopTranscription();
+        if (recording && !isPaused && !showSaveSection && hasModel && !isTranscribing) {
+            console.log('[ActiveRecording] Starting real-time transcription');
+            startRealtimeTranscription();
         }
-    }, [audioUri, showSaveSection]);
+    }, [recording, isPaused, showSaveSection, hasModel]);
+
+    // Stop transcription when paused
+    useEffect(() => {
+        if (isPaused && isTranscribing) {
+            console.log('[ActiveRecording] Pausing transcription');
+            stopRealtimeTranscription();
+        }
+    }, [isPaused, isTranscribing]);
 
     const startWaveformAnimation = () => {
         if (waveformIntervalRef.current) return;
@@ -306,7 +327,6 @@ export default function ActiveRecordingScreen() {
         waveformIntervalRef.current = setInterval(() => {
             setWaveformData(prev => {
                 const amplitude = 0.3 + Math.random() * 0.7;
-                // Smooth transition by averaging with previous value
                 const smoothedValue = (prev[prev.length - 1] * 0.7 + amplitude * 0.3);
                 return [...prev.slice(1), smoothedValue];
             });
@@ -318,21 +338,49 @@ export default function ActiveRecordingScreen() {
             clearInterval(waveformIntervalRef.current);
             waveformIntervalRef.current = null;
         }
-        // Smooth decay to middle
         setWaveformData(prev => prev.map(v => v * 0.9 + 0.5 * 0.1));
     };
 
-    const cleanup = () => {
+    const cleanup = async () => {
         if (waveformIntervalRef.current) {
             clearInterval(waveformIntervalRef.current);
         }
         if (recording) {
-            recording.stopAndUnloadAsync().catch(console.error);
+            try {
+                await recording.stopAndUnloadAsync();
+            } catch (e) {
+                console.error('Error stopping recording:', e);
+            }
         }
         if (sound) {
-            sound.unloadAsync().catch(console.error);
+            try {
+                await sound.unloadAsync();
+            } catch (e) {
+                console.error('Error unloading sound:', e);
+            }
         }
-        stopTranscription();
+        await stopRealtimeTranscription();
+    };
+
+    const handleBackPress = () => {
+        Alert.alert(
+            'Stop Recording?',
+            'Are you sure you want to stop and discard this recording?',
+            [
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                },
+                {
+                    text: 'Discard',
+                    style: 'destructive',
+                    onPress: async () => {
+                        await cleanup();
+                        router.back();
+                    },
+                },
+            ]
+        );
     };
 
     const startRecording = async () => {
@@ -354,6 +402,7 @@ export default function ActiveRecordingScreen() {
             );
 
             setRecording(newRecording);
+            console.log('[ActiveRecording] Recording started');
         } catch (err) {
             console.error('Failed to start recording', err);
             Alert.alert('Error', 'Failed to start recording');
@@ -364,8 +413,10 @@ export default function ActiveRecordingScreen() {
     const stopRecordingAndCleanup = async () => {
         if (recording) {
             try {
+                await stopRealtimeTranscription();
                 await recording.stopAndUnloadAsync();
                 const uri = recording.getURI();
+                console.log('[ActiveRecording] Recording stopped, URI:', uri);
                 setAudioUri(uri);
                 return uri;
             } catch (err) {
@@ -381,8 +432,12 @@ export default function ActiveRecordingScreen() {
         try {
             if (isPaused) {
                 await recording.startAsync();
+                if (hasModel) {
+                    startRealtimeTranscription();
+                }
             } else {
                 await recording.pauseAsync();
+                await stopRealtimeTranscription();
             }
             setIsPaused(!isPaused);
         } catch (err) {
@@ -391,8 +446,10 @@ export default function ActiveRecordingScreen() {
     };
 
     const handleStop = async () => {
+        console.log('[ActiveRecording] Handle stop called');
         const uri = await stopRecordingAndCleanup();
         if (uri) {
+            console.log('[ActiveRecording] Moving to save section with URI:', uri);
             setShowSaveSection(true);
             setRecordingTitle(`Recording ${new Date().toLocaleDateString()}`);
             await loadSound(uri);
@@ -486,7 +543,7 @@ export default function ActiveRecordingScreen() {
                 <View style={styles.header}>
                     <TouchableOpacity
                         style={styles.backButton}
-                        onPress={showSaveSection ? () => router.back() : handleStop}
+                        onPress={showSaveSection ? () => router.back() : handleBackPress}
                     >
                         <MaterialCommunityIcons name="arrow-left" size={24} color="#4A4A4A" />
                     </TouchableOpacity>

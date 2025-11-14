@@ -121,7 +121,7 @@ export default function SettingsScreen() {
   const {
     availableModels,
     isModelDownloaded,
-    downloadProgress: getDownloadProgress,
+    getDownloadProgress,
     downloadModel,
     initializeWhisperModel,
     deleteModel,
